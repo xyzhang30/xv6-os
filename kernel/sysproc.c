@@ -95,3 +95,17 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+extern uint64 syscall_count;
+
+// return the number of syscalls invoked thus far
+uint64
+sys_countsys(void){
+  int count;
+
+  if(argint(0, &count) != 0){
+    return -1;
+  }
+
+  return syscall_count; 
+}

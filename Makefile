@@ -145,6 +145,7 @@ UPROGS=\
 	$U/_specialtest\
 	$U/_umalloc\
 	$U/_sleep\
+	$U/_countsys\
 	# $U/_threadtest\
 	# $U/_symlinktest\
 	# $U/_largefiletest\
