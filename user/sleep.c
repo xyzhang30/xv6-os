@@ -6,14 +6,14 @@
 
 int main(int argc, char *argv[]){
     if (argc <= 1) {
-        printf("please enter number");
+        printf("Invalid input: please enter duration of timeout");
         exit(1);
     }
     
-    int timeout = atoi(argv[1]); //number of seconds to timeout
+    int timeout = atoi(argv[1]); //number of seconds to timeout (from input)
 
     if (timeout <= 0){
-        printf("timeout duration must a positive number.");
+        printf("Invalid input: timeout duration must a positive number.");
         exit(1);
     }
 
