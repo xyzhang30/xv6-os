@@ -84,17 +84,15 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2){  //do not check handler_running here because alarm is not the only thing using this functionality
-    p->alarm_ticks ++; 
-    if (p->alarm_ticks >= p->alarm_interval && p->handler_running == 0){
-      p->alarm_ticks = 0; //clean ticks
-      memmove(p->old_trap_frame, p->trapframe, sizeof(struct trapframe)); //save old trapframe for later restoration when returning back to regular user process
-      p->trapframe->epc = p->alarm_handler; //point epc to alarm handler because kernel is returning to handler not regular user process 
-      p->handler_running = 1;
+  if(which_dev == 2){  // do not check handler_running here because alarm is not the only thing using this functionality
+    p->alarm_ticks ++; //count ticks 
+    if (p->alarm_ticks >= p->alarm_interval && p->handler_running == 0){ // prevents a second handler from running while the previous handler is still running. 
+      p->alarm_ticks = 0; // clean ticks when ticks reaches interval 
+      memmove(p->old_trap_frame, p->trapframe, sizeof(struct trapframe)); // save old trapframe for later restoration when returning back to regular user process
+      p->trapframe->epc = p->alarm_handler; // point epc to alarm handler because kernel is returning to handler not regular user process 
+      p->handler_running = 1;  // set handler is running to true because after setting epc to alarm handler, kernel will return to handler and handler will be running
     }
-    yield();
-
-    // 
+    yield(); // user trap is in kernel (?) yield to handler process (?)
   }
 
   usertrapret();
