@@ -39,7 +39,7 @@ trapinithart(void)
 void
 usertrap(void)
 {
-  int which_dev = 0;
+  int which_dev = 0; //which device
 
   if((r_sstatus() & SSTATUS_SPP) != 0)
     panic("usertrap: not from user mode");
@@ -80,8 +80,16 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2)
+  if(which_dev == 2 && p->handler_running == 0){
+    p->alarm_ticks ++;
+    if (p->alarm_ticks >= p->alarm_interval && p->handler_running == 0){
+      p->alarm_ticks = 0; //clean ticks
+      memmove(p->old_trap_frame, p->trapframe, sizeof(struct trapframe)); //save old trapframe for later restoration when returning back to regular user process
+      p->trapframe->epc = p->alarm_handler; //point epc to alarm handler because kernel is returning to handler not regular user process 
+      p->handler_running = 1;
+    }
     yield();
+  }
 
   usertrapret();
 }

@@ -104,4 +104,12 @@ struct proc {
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
   uint64 trap_va;              // trapframe va for threads
+  uint64 alarm_interval;  
+  uint64 alarm_handler;
+  // void (*alarm_handler)();
+  uint64 alarm_ticks;
+  struct trapframe *old_trap_frame;
+  uint64 handler_running;
+
+  //save context of the user space process (like old epc) ????
 };
