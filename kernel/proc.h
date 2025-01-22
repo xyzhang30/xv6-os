@@ -104,12 +104,12 @@ struct proc {
   struct inode *cwd;           // Current directory
   char name[16];               // Process name (debugging)
   uint64 trap_va;              // trapframe va for threads
-  uint64 alarm_interval;  
-  uint64 alarm_handler;
-  // void (*alarm_handler)();
-  uint64 alarm_ticks;
-  struct trapframe *old_trap_frame;
-  uint64 handler_running;
+  uint64 alarm_interval;       // how many ticks before triggering handler
+  uint64 alarm_handler;        // pointer to the handler function
+  // void (*alarm_handler)(); 
+  uint64 alarm_ticks;          // number of ticks passed (a counter)
+  struct trapframe *old_trap_frame;      // to store information in the old trapframe (trapframe of the regular user process) when returning from kernel to handler, later used to restore the normal trapframe
+  uint64 handler_running;      // state of whether handler is currently running, because if handler requires more ticks than the interval to run, it will get called again before the previous handler finishes, which is not allowed. 
 
   //save context of the user space process (like old epc) ????
 };

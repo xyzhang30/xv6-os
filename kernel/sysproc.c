@@ -99,16 +99,17 @@ sys_uptime(void)
 uint64
 sys_sigalarm(void){
   struct proc *p = myproc();
-  p->alarm_interval = p->trapframe->a0;
-  p->alarm_handler = p->trapframe->a1;
+  // save arguments (interval and handler pointer to proc struct)
+  p->alarm_interval = p->trapframe->a0;  // trapframe saves first arg in a0
+  p->alarm_handler = p->trapframe->a1;   // trapframe saves second arg in a1
   return 0;
 }
 
 uint64
 sys_sigreturn(void){
-  struct proc *p = myproc();
-  p->handler_running = 0;
+  struct proc *p = myproc(); 
+  p->handler_running = 0; //sigreturn is called by alarm handler after it's done executing and returning to kernel, so set handler is running to false
   // *(p->trapframe) = *(p->old_trap_frame);
-  memmove(p->trapframe, p->old_trap_frame, sizeof(struct trapframe));
+  memmove(p->trapframe, p->old_trap_frame, sizeof(struct trapframe));  // restore old trapframe, use memmove because the dereferencing in C sometimes doesn't work
   return 0;
 }

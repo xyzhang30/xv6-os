@@ -39,6 +39,10 @@ trapinithart(void)
 void
 usertrap(void)
 {
+  // clock ticks in hardware is also a device interrupt. 
+  // usertrap will be called on every clock tick since it's called on every syscall, interrupt or exception
+  // because of that the alarm_tick will count every clock tick 
+
   int which_dev = 0; //which device
 
   if((r_sstatus() & SSTATUS_SPP) != 0)
@@ -80,8 +84,8 @@ usertrap(void)
     exit(-1);
 
   // give up the CPU if this is a timer interrupt.
-  if(which_dev == 2 && p->handler_running == 0){
-    p->alarm_ticks ++;
+  if(which_dev == 2){  //do not check handler_running here because alarm is not the only thing using this functionality
+    p->alarm_ticks ++; 
     if (p->alarm_ticks >= p->alarm_interval && p->handler_running == 0){
       p->alarm_ticks = 0; //clean ticks
       memmove(p->old_trap_frame, p->trapframe, sizeof(struct trapframe)); //save old trapframe for later restoration when returning back to regular user process
@@ -89,6 +93,8 @@ usertrap(void)
       p->handler_running = 1;
     }
     yield();
+
+    // 
   }
 
   usertrapret();
