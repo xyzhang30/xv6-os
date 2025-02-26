@@ -70,6 +70,38 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+  } else if (r_scause() == 13 || r_scause() == 15){  //load, store
+    // if page fault from user space (lazy allocation)
+    uint64 faulting_page = r_stval();
+    uint64 page_boundary = PGROUNDDOWN(faulting_page);
+
+    // kills process if page faults on vm address higher than sz or below the stack
+    if (faulting_page >= p->sz || faulting_page < PGROUNDUP(p->trapframe->sp)){
+      // printf("usertrap(): unavailable address\n");
+      p->killed = 1;
+      exit(-1);
+      // return;
+    }
+    char *mem;
+
+    mem = kalloc(); // allocate new page for the faulting address
+    if(mem == 0){  // if allocation failed
+      // printf("usertrap(): out of memory\n");
+      p->killed = 1;
+      // return;
+      exit(-1);
+    }
+    
+    memset(mem, 0, PGSIZE); // initialize the new physical page to all 0s
+
+    if(mappages(p->pagetable, page_boundary, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){  //gives the new physical page to the virtual page at the rounded page start for the faulting address
+      kfree(mem);
+      printf("usertrap(): cannot allocate new page table page\n");
+      p->killed = 1;
+      // return;
+      exit(-1);
+    }
+  
   } else {
     printf("usertrap(): unexpected scause %p (%s) pid=%d\n", r_scause(), scause_desc(r_scause()), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());

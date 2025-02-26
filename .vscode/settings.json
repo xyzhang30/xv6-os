@@ -1,0 +1,8 @@
+{
+    "files.associations": {
+        "sleeplock.h": "c",
+        "types.h": "c",
+        "defs.h": "c",
+        "fs.h": "c"
+    }
+}

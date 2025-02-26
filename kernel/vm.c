@@ -5,6 +5,8 @@
 #include "riscv.h"
 #include "defs.h"
 #include "fs.h"
+#include "spinlock.h"
+#include "proc.h"
 
 /*
  * the kernel's page table.
@@ -157,6 +159,7 @@ mappages(pagetable_t pagetable, uint64 va, uint64 size, uint64 pa, int perm)
 void
 uvmunmap(pagetable_t pagetable, uint64 va, uint64 size, int do_free)
 {
+  // printf("__________CALLED\n");
   uint64 a, last;
   pte_t *pte;
   uint64 pa;
@@ -164,16 +167,30 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 size, int do_free)
   a = PGROUNDDOWN(va);
   last = PGROUNDDOWN(va + size - 1);
   for(;;){
-    if((pte = walk(pagetable, a, 0)) == 0)
-      panic("uvmunmap: walk");
-    if((*pte & PTE_V) == 0){
-      printf("va=%p pte=%p\n", a, *pte);
-      panic("uvmunmap: not mapped");
+    if((pte = walk(pagetable, a, 0)) == 0){
+      // panic("uvmunmap: walk");
+      if(a == last)
+        break;
+      a += PGSIZE;
+      pa += PGSIZE;
+      continue;
     }
-    if(PTE_FLAGS(*pte) == PTE_V)
+    if((*pte & PTE_V) == 0){
+      // printf("va=%p pte=%p\n", a, *pte);
+      // panic("uvmunmap: not mapped");
+      *pte = 0;
+      if(a == last)
+        break;
+      a += PGSIZE;
+      pa += PGSIZE;
+      continue;
+    }
+    if(PTE_FLAGS(*pte) == PTE_V) {
       panic("uvmunmap: not a leaf");
+    }
     if(do_free){
       pa = PTE2PA(*pte);
+      // printf("___CALLED HERE");
       kfree((void*)pa);
     }
     *pte = 0;
@@ -182,6 +199,9 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 size, int do_free)
     a += PGSIZE;
     pa += PGSIZE;
   }
+  // printf("\n\n\nuvmunmap vmprint");
+  // vmprint(myproc()->pagetable);
+
 }
 
 // create an empty user page table.
@@ -282,6 +302,7 @@ freewalk(pagetable_t pagetable)
 void
 uvmfree(pagetable_t pagetable, uint64 sz)
 {
+  // printf("____CALLED FROM UVMFREE\n");
   uvmunmap(pagetable, 0, sz, 1);
   freewalk(pagetable);
 }
@@ -301,10 +322,15 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   char *mem;
 
   for(i = 0; i < sz; i += PGSIZE){
-    if((pte = walk(old, i, 0)) == 0)
-      panic("uvmcopy: pte should exist");
+    if((pte = walk(old, i, 0)) == 0){ // if pte is 0 
+      // panic("uvmcopy: pte should exist");
+      // panic
+      continue;
+    }
     if((*pte & PTE_V) == 0)
-      panic("uvmcopy: page not present");
+      // panic("uvmcopy: page not present");
+      // no need to allocate because page not present means no data to copy
+      continue;
     pa = PTE2PA(*pte);
     flags = PTE_FLAGS(*pte);
     if((mem = kalloc()) == 0)
@@ -318,6 +344,7 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
   return 0;
 
  err:
+  // printf("___CALLED FROM UVMCOPY\n");
   uvmunmap(new, 0, i, 1);
   return -1;
 }
@@ -345,9 +372,50 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
-    pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
+    if (va0 >= MAXVA){
       return -1;
+    }
+    pa0 = walkaddr(pagetable, va0);
+    pte_t *pte;
+    
+    if(pa0 == 0){
+
+      struct proc *p = myproc();
+      if (dstva >= myproc()->sz) return -1;
+      if ((pte = walk(pagetable, va0, 0)) == 0){
+        // pte is 0 -- not supposed to dereference address 0, needs to panic
+        panic("copyin: walk returned pte = 0");
+        return -1;
+      }
+
+      if ((*pte & PTE_V) == 0){
+        // if valid bit is 0 -- allocate memory
+        char *mem;
+        mem = kalloc();
+
+        if (va0 >= p->sz || va0 < PGROUNDUP(p->trapframe->sp)){
+          return -1;
+        }
+
+        if(mem == 0){  
+          printf("copyin(): out of memory\n");
+          // p->killed = 1;
+          return -1;
+        }
+
+        memset(mem, 0, PGSIZE); // initialize the new physical page to all 0s
+
+        if(mappages(p->pagetable, va0, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){  //gives the new physical page to the virtual page at the rounded page start for the faulting address
+          kfree(mem);
+          printf("copyin(): cannot allocate new page table page");
+          // p->killed = 1;
+          return -1;
+        } 
+        
+        pa0 = walkaddr(pagetable, va0);  // update pa0 from invalid address to the new allocated address
+      }  
+    }
+    
     n = PGSIZE - (dstva - va0);
     if(n > len)
       n = len;
@@ -367,12 +435,51 @@ int
 copyin(pagetable_t pagetable, char *dst, uint64 srcva, uint64 len)
 {
   uint64 n, va0, pa0;
-
+  struct proc *p = myproc();
+  
   while(len > 0){
     va0 = PGROUNDDOWN(srcva);
-    pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
+    if (va0 >= MAXVA){
       return -1;
+    }
+    pa0 = walkaddr(pagetable, va0);  //gets the PA from the VA on the pagetable
+    pte_t *pte;
+
+    if(pa0 == 0){  // if physical address is 0, you are not supposed to access 0x0
+      // struct proc *p = myproc();
+      if ((pte = walk(pagetable, va0, 0)) == 0){
+        // pte is 0 -- not supposed to dereference address 0, needs to panic
+        panic("copyin: walk returned pte = 0");
+        return -1;
+      }
+
+      if (va0 >= p->sz || va0 < PGROUNDUP(p->trapframe->sp)){
+        return -1;
+      }
+
+      if ((*pte & PTE_V) == 0){
+        // if valid bit is 0 -- allocate memory
+        char *mem;
+        mem = kalloc();
+        if(mem == 0){  
+          printf("copyin(): out of memory\n");
+          // p->killed = 1;
+          return -1;
+        }
+
+        memset(mem, 0, PGSIZE); // initialize the new physical page to all 0s
+
+        if(mappages(p->pagetable, va0, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){  //gives the new physical page to the virtual page at the rounded page start for the faulting address
+          kfree(mem);
+          printf("copyin(): cannot allocate new page table page");
+          // p->killed = 1;
+          return -1;
+        } 
+        
+        pa0 = walkaddr(pagetable, va0);  // update pa0 from invalid address to the new allocated address
+      }  
+    }
+
     n = PGSIZE - (srcva - va0);
     if(n > len)
       n = len;
@@ -444,3 +551,41 @@ kwalkaddr(pagetable_t pagetable, uint64 va)
   pa = PTE2PA(*pte);
   return pa;
 }
+
+uint64
+vmprint(pagetable_t pagetable)
+{
+  static int depth = 0;
+
+  if (depth == 0){
+    printf("page table %p\n", pagetable);
+  }
+  
+  depth ++ ;
+
+  // there are 2^9 = 512 PTEs in a page table because each level has 9 bits
+  for (int i = 0; i < 512; i ++){
+    pte_t pte = pagetable[i];    // get the pointer to each page table entry of the next level
+    if ((pte & PTE_V) && ((pte & (PTE_W | PTE_R | PTE_X)) == 0)){ 
+      // if page is valid & NOT leaf level -- print + call chilren recursively
+      uint64 pa = PTE2PA(pte);
+      for (int d = 0; d < depth; d++) {
+        printf(" ..");
+      }
+      printf("%d: pte %p pa %p\n", i, pte, pa);
+      vmprint((pagetable_t)pa);
+    } else if ((pte & PTE_V)){
+      // if page is valid & is leaf level -- just print
+      uint64 pa = PTE2PA(pte);
+      for (int d = 0; d < depth; d++) {
+        printf(" ..");
+      }
+      printf("%d: pte %p pa %p\n", i, pte, pa);
+    }
+  }
+
+  depth --;
+
+  return 0;
+}
+

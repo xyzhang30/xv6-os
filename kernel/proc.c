@@ -177,10 +177,13 @@ proc_pagetable(struct proc *p)
 void
 proc_freepagetable(pagetable_t pagetable, uint64 sz)
 {
+  // printf("____CALLED FROM PROC\n");
   uvmunmap(pagetable, TRAMPOLINE, PGSIZE, 0);
   uvmunmap(pagetable, TRAPFRAME, PGSIZE, 0);
-  if(sz > 0)
+  if(sz > 0){
+    // printf ("___FREE SZ\n");
     uvmfree(pagetable, sz);
+  }
 }
 
 // a user program that calls exec("/init")
@@ -548,6 +551,7 @@ forkret(void)
 
 // Atomically release lock and sleep on chan.
 // Reacquires lock when awakened.
+// assumes caller holds lk (already acquired by caller)
 void
 sleep(void *chan, struct spinlock *lk)
 {
@@ -560,8 +564,8 @@ sleep(void *chan, struct spinlock *lk)
   // (wakeup locks p->lock),
   // so it's okay to release lk.
   if(lk != &p->lock){  //DOC: sleeplock0
-    acquire(&p->lock);  //DOC: sleeplock1
-    release(lk);
+    acquire(&p->lock);  //DOC: sleeplock1  acquire process lock
+    release(lk); //release spin lock
   }
 
   // Go to sleep.
@@ -588,8 +592,8 @@ wakeup(void *chan)
   struct proc *p;
 
   for(p = proc; p < &proc[NPROC]; p++) {
-    acquire(&p->lock);
-    if(p->state == SLEEPING && p->chan == chan) {
+    acquire(&p->lock);  //acquire process lock
+    if(p->state == SLEEPING && p->chan == chan) {  //for all sleeping processes, set them to run
       p->state = RUNNABLE;
     }
     release(&p->lock);

@@ -44,12 +44,28 @@ sys_sbrk(void)
   int addr;
   int n;
 
-  if(argint(0, &n) < 0)
-    return -1;
-  addr = myproc()->sz;
-  if(growproc(n) < 0)
-    return -1;
-  return addr;
+  struct proc *p = myproc();
+
+  if(argint(0, &n) < 0) //loads the first argument into n
+    return -1;  // if argint failed
+  
+  addr = p->sz;  // sz is pointing to the curr heap end, i.e.: curr process size
+  
+  if (n > 0){
+    // if ((addr + n) < MAXVA){
+      // p->sz = addr + n;   // only increment process size, not actually allocating memory
+    // }
+    p->sz = addr + n;   // only increment process size, not actually allocating memory
+  }
+  if (n < 0){
+    // if (growproc(n) < 0){
+    //   return -1;
+    // }
+    uvmdealloc(p->pagetable, addr, addr + n);  //deallocate memory if argument is negative
+    p->sz = addr + n;
+  }
+  
+  return addr;  // return the start of the new allocated region (i.e.: end of old region)
 }
 
 uint64
