@@ -72,11 +72,11 @@ usertrap(void)
     // ok
   } else if(r_scause() == 15 || r_scause() == 13){  //only catch store page faults
     uint64 *pte = get_pte(p->pagetable, r_stval(), 0);
-    uint old_pte_flags = PTE_FLAGS(*pte);
     if (pte == 0){
       p->killed = 1;
       exit(-1);
     }
+    uint old_pte_flags = PTE_FLAGS(*pte);
     if ((pte != 0) && (old_pte_flags & PTE_COW) && (old_pte_flags & PTE_V)){
       // page fault on a CoW page --> create page for process with W = 1.
       uint64 faulting_page = r_stval();
@@ -94,11 +94,7 @@ usertrap(void)
       memmove((void *)mem, (void *)old_pa, PGSIZE); //copy over old page to new page
       uint new_pte_flags = (old_pte_flags | PTE_W) & ~PTE_COW; //set new pte's W bit to 1 and COW flag to 0
       
-      // printf("___________USERTRAP: va %p, pte %p, pa %p\n", page_boundary, *pte, old_pa);
-
       uvmunmap(p->pagetable, page_boundary, PGSIZE, 1);
-      // uvmunmap(p->pagetable, faulting_va, PGSIZE, 0);
-      // kfree((void *)old_pa);
 
       if (mappages(p->pagetable, page_boundary, PGSIZE, (uint64)mem, new_pte_flags) < 0 ){
         

@@ -87,19 +87,9 @@ void kfree(void *pa)
 
   decrementRefCount((void *)pa);
   if (refcount[index] > 0){
-    // if (refcount[index] > 0){
       return;
-    // }
   }
 
-  // only do kfree if reference count of the pa = 0
-  // if (refcount[index] < 0){
-  //   // printf("kfree: refcount[%d] = %d\n", (PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT, refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT]);
-  //   return;
-  // }
-  // if (refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT] != 0){
-  //   panic("kfree: page reference count is negative");
-  // }
 
   struct run *r;
 

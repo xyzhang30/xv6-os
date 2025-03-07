@@ -386,12 +386,13 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
     pte_t * pte;
     pte = get_pte(pagetable, va0, 0);
 
-    // detect if CoW page
-    uint old_pte_flags = PTE_FLAGS(*pte);
     if (pte == 0){
       // exit(-1);
       return -1;
     }
+
+    // detect if CoW page
+    uint old_pte_flags = PTE_FLAGS(*pte);
     if ((pte != 0) && (old_pte_flags & PTE_COW) && (old_pte_flags & PTE_V)){
       void *mem = kalloc(); 
       if (mem == 0){
@@ -410,7 +411,6 @@ copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
       if (mappages(pagetable, va0, PGSIZE, (uint64)mem, new_pte_flags) < 0 ){
         
         printf("copyout(): writing to CoW page, failed to map new page in page table");
-        // printf("\n\n_______kfree in COPYOUT\n\n");
         kfree(mem);
         return -1;
       }
