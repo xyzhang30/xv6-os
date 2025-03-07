@@ -14,48 +14,102 @@ void freerange(void *pa_start, void *pa_end);
 extern char end[]; // first address after kernel.
                    // defined by kernel.ld.
 
-struct run {
+static int refcount[(PHYSTOP - KERNBASE) >> PGSHIFT]; // reference count array
+// struct spinlock reflock;
+
+struct run
+{
   struct run *next;
 };
 
-struct {
+struct
+{
   struct spinlock lock;
   struct run *freelist;
   uint64 nfree;
 } kmem;
 
-void
-kinit()
+int 
+getRefCount(void *pa)
 {
-  initlock(&kmem.lock, "kmem");
-  freerange(end, (void*)PHYSTOP);
+  return refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT];
 }
 
-void
-freerange(void *pa_start, void *pa_end)
+void 
+incrementRefCount(void *pa)
+{
+  acquire(&kmem.lock);
+  // acquire(&reflock);
+  refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT] += 1;
+  // release(&reflock);
+  release(&kmem.lock);
+}
+
+void 
+decrementRefCount(void *pa)
+{
+  // if (refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT] <= 0){
+  //   return;
+  // }
+  //int index = (PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT;
+  //printf("Before decrement: refcount[%d] = %d\n", index, refcount[index]);
+  acquire(&kmem.lock);
+  // acquire(&reflock);
+  refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT] -= 1;
+  // acquire(&reflock);
+  release(&kmem.lock);
+  //printf("After decrement: refcount[%d] = %d\n", index, refcount[index]);
+}
+
+void kinit()
+{
+  initlock(&kmem.lock, "kmem");
+  freerange(end, (void *)PHYSTOP);
+}
+
+void freerange(void *pa_start, void *pa_end)
 {
   char *p;
-  p = (char*)PGROUNDUP((uint64)pa_start);
-  for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE)
+  p = (char *)PGROUNDUP((uint64)pa_start);
+  for (; p + PGSIZE <= (char *)pa_end; p += PGSIZE){
+    incrementRefCount(p);
     kfree(p);
+  }
 }
 
 // Free the page of physical memory pointed at by v,
 // which normally should have been returned by a
 // call to kalloc().  (The exception is when
 // initializing the allocator; see kinit above.)
-void
-kfree(void *pa)
+void kfree(void *pa)
 {
+  int index = (PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT;
+
+  decrementRefCount((void *)pa);
+  if (refcount[index] > 0){
+    // if (refcount[index] > 0){
+      return;
+    // }
+  }
+
+  // only do kfree if reference count of the pa = 0
+  // if (refcount[index] < 0){
+  //   // printf("kfree: refcount[%d] = %d\n", (PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT, refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT]);
+  //   return;
+  // }
+  // if (refcount[(PGROUNDDOWN((uint64)pa) - KERNBASE) >> PGSHIFT] != 0){
+  //   panic("kfree: page reference count is negative");
+  // }
+
   struct run *r;
 
-  if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
+  if (((uint64)pa % PGSIZE) != 0 || (char *)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
   // Fill with junk to catch dangling refs.
   memset(pa, 1, PGSIZE);
 
-  r = (struct run*)pa;
+  r = (struct run *)pa;
 
   acquire(&kmem.lock);
   r->next = kmem.freelist;
@@ -77,6 +131,10 @@ kalloc(void)
   if(r){
     kmem.freelist = r->next;
     kmem.nfree--;
+    // if (refcount[(PGROUNDDOWN((uint64)r) - KERNBASE) >> PGSHIFT] != 0){
+    //   panic("kalloc: invalid reference count");
+    // }
+    refcount[(PGROUNDDOWN((uint64)r) - KERNBASE) >> PGSHIFT] = 1;
   }
   release(&kmem.lock);
 

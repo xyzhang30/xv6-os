@@ -52,7 +52,7 @@ usertrap(void)
   
   // save user program counter.
   p->trapframe->epc = r_sepc();
-  
+
   if(r_scause() == 8){
     // system call
 
@@ -70,6 +70,47 @@ usertrap(void)
     syscall();
   } else if((which_dev = devintr()) != 0){
     // ok
+  } else if(r_scause() == 15 || r_scause() == 13){  //only catch store page faults
+    uint64 *pte = get_pte(p->pagetable, r_stval(), 0);
+    uint old_pte_flags = PTE_FLAGS(*pte);
+    if (pte == 0){
+      p->killed = 1;
+      exit(-1);
+    }
+    if ((pte != 0) && (old_pte_flags & PTE_COW) && (old_pte_flags & PTE_V)){
+      // page fault on a CoW page --> create page for process with W = 1.
+      uint64 faulting_page = r_stval();
+      uint64 page_boundary = PGROUNDDOWN(faulting_page);
+
+      //allocate new page corresponding to that faulting page for the process to write to
+      uint64 *mem = kalloc(); 
+      if (mem == 0){ 
+        printf("UserTrap(): page fault on CoW, memory allocation failed, no sufficient memory.");
+        p->killed = 1;
+        exit(-1);
+      }
+
+      uint64 old_pa = PTE2PA(*pte); // get the old physical address (need to copy content over)
+      memmove((void *)mem, (void *)old_pa, PGSIZE); //copy over old page to new page
+      uint new_pte_flags = (old_pte_flags | PTE_W) & ~PTE_COW; //set new pte's W bit to 1 and COW flag to 0
+      
+      // printf("___________USERTRAP: va %p, pte %p, pa %p\n", page_boundary, *pte, old_pa);
+
+      uvmunmap(p->pagetable, page_boundary, PGSIZE, 1);
+      // uvmunmap(p->pagetable, faulting_va, PGSIZE, 0);
+      // kfree((void *)old_pa);
+
+      if (mappages(p->pagetable, page_boundary, PGSIZE, (uint64)mem, new_pte_flags) < 0 ){
+        
+        printf("UserTrap(): page fault on CoW, failed to map new page in page table");
+        kfree(mem);
+        p->killed = 1;
+        exit(-1);
+      }
+    } else {
+      p->killed = 1;
+      exit(-1);
+    }
   } else {
     printf("usertrap(): unexpected scause %p (%s) pid=%d\n", r_scause(), scause_desc(r_scause()), p->pid);
     printf("            sepc=%p stval=%p\n", r_sepc(), r_stval());

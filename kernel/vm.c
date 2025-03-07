@@ -89,6 +89,13 @@ walk(pagetable_t pagetable, uint64 va, int alloc)
   return &pagetable[PX(0, va)];
 }
 
+
+pte_t *
+get_pte(pagetable_t pagetable, uint64 va, int alloc)
+{
+  return walk(pagetable, va, alloc);
+}
+
 // Look up a virtual address, return the physical address,
 // or 0 if not mapped.
 // Can only be used to look up user pages.
@@ -163,10 +170,13 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 size, int do_free)
 
   a = PGROUNDDOWN(va);
   last = PGROUNDDOWN(va + size - 1);
+  pte = walk(pagetable, a, 0);
   for(;;){
+    // printf("___________NEW INTERATION: va %p, a %p, last %p, pte %p\n", va, a, last, *pte);
     if((pte = walk(pagetable, a, 0)) == 0)
       panic("uvmunmap: walk");
     if((*pte & PTE_V) == 0){
+      // printf("___________UVMUNMAP: va %p, a %p, last %p, pte %p\n", va, a, last, *pte);
       printf("va=%p pte=%p\n", a, *pte);
       panic("uvmunmap: not mapped");
     }
@@ -174,9 +184,11 @@ uvmunmap(pagetable_t pagetable, uint64 va, uint64 size, int do_free)
       panic("uvmunmap: not a leaf");
     if(do_free){
       pa = PTE2PA(*pte);
+      // printf("______DOING KFREE\n");
       kfree((void*)pa);
     }
     *pte = 0;
+    // printf("___________AFTER DOING KFREE: a %p, last %p, pte %p\n", a, last, *pte);
     if(a == last)
       break;
     a += PGSIZE;
@@ -232,6 +244,7 @@ uvmalloc(pagetable_t pagetable, uint64 oldsz, uint64 newsz)
     }
     memset(mem, 0, PGSIZE);
     if(mappages(pagetable, a, PGSIZE, (uint64)mem, PTE_W|PTE_X|PTE_R|PTE_U) != 0){
+      // printf("\n\n_______kfree in uvmalloc\n\n");
       kfree(mem);
       uvmdealloc(pagetable, a, oldsz);
       return 0;
@@ -274,6 +287,7 @@ freewalk(pagetable_t pagetable)
       panic("freewalk: leaf");
     }
   }
+  // printf("\n\n_______kfree in FREEWALK\n\n");
   kfree((void*)pagetable);
 }
 
@@ -297,23 +311,31 @@ uvmcopy(pagetable_t old, pagetable_t new, uint64 sz)
 {
   pte_t *pte;
   uint64 pa, i;
-  uint flags;
-  char *mem;
+  uint new_proc_flags;
 
   for(i = 0; i < sz; i += PGSIZE){
-    if((pte = walk(old, i, 0)) == 0)
+    if((pte = walk(old, i, 0)) == 0)  // get pte from parent's table
       panic("uvmcopy: pte should exist");
     if((*pte & PTE_V) == 0)
       panic("uvmcopy: page not present");
+    
     pa = PTE2PA(*pte);
-    flags = PTE_FLAGS(*pte);
-    if((mem = kalloc()) == 0)
-      goto err;
-    memmove(mem, (char*)pa, PGSIZE);
-    if(mappages(new, i, PGSIZE, (uint64)mem, flags) != 0){
-      kfree(mem);
+    incrementRefCount((void *)pa);
+
+    new_proc_flags = PTE_FLAGS(*pte);
+    new_proc_flags = (new_proc_flags & ~PTE_W) | PTE_COW;
+
+    // *pte = *pte & (~PTE_V); // set PTE_V to 0 for remapping below
+
+    if(mappages(new, i, PGSIZE, pa, new_proc_flags) != 0){
       goto err;
     }
+
+    // if(mappages(old, i, PGSIZE, pa, new_proc_flags) != 0){  // remap the parent pte with new flag
+    //   goto err;
+    // }
+
+    *pte = (*pte & ~PTE_W) | PTE_COW;
   }
   return 0;
 
@@ -341,21 +363,73 @@ uvmclear(pagetable_t pagetable, uint64 va)
 int
 copyout(pagetable_t pagetable, uint64 dstva, char *src, uint64 len)
 {
+
+  if (dstva >= MAXVA) {  // Define MAXVA as the max virtual address in xv6
+    return -1;
+  }
+  
   uint64 n, va0, pa0;
+  // pte_t *pte;
 
   while(len > 0){
     va0 = PGROUNDDOWN(dstva);
+    // pte = get_pte(pagetable, va0, 0);
     pa0 = walkaddr(pagetable, va0);
-    if(pa0 == 0)
-      return -1;
-    n = PGSIZE - (dstva - va0);
-    if(n > len)
-      n = len;
-    memmove((void *)(pa0 + (dstva - va0)), src, n);
 
-    len -= n;
-    src += n;
-    dstva = va0 + PGSIZE;
+    if (pa0 == 0){
+      return -1;
+    }
+    if (va0 >= MAXVA){
+      return -1;
+    }
+
+    pte_t * pte;
+    pte = get_pte(pagetable, va0, 0);
+
+    // detect if CoW page
+    uint old_pte_flags = PTE_FLAGS(*pte);
+    if (pte == 0){
+      // exit(-1);
+      return -1;
+    }
+    if ((pte != 0) && (old_pte_flags & PTE_COW) && (old_pte_flags & PTE_V)){
+      void *mem = kalloc(); 
+      if (mem == 0){
+        printf("copyout(): writing to CoW page, memory allocation failed, no sufficient memory.");
+        return -1;
+      }
+
+      uint64 old_pa = PTE2PA(*pte); // get the old physical address (need to copy content over)
+      memmove(mem, (void *)old_pa, PGSIZE); //copy over old page to new page
+      uint new_pte_flags = (old_pte_flags | PTE_W) & ~PTE_COW; //set new pte's W bit to 1 and COW flag to 0
+      
+      uvmunmap(pagetable, va0, PGSIZE, 1);
+      // decrementRefCount((void*)mem);
+
+
+      if (mappages(pagetable, va0, PGSIZE, (uint64)mem, new_pte_flags) < 0 ){
+        
+        printf("copyout(): writing to CoW page, failed to map new page in page table");
+        // printf("\n\n_______kfree in COPYOUT\n\n");
+        kfree(mem);
+        return -1;
+      }
+
+      pa0 = walkaddr(pagetable, va0);  //updating the pa0 to the newly mapped physical page 
+    } else {
+    
+      pa0 = walkaddr(pagetable, va0);
+      if(pa0 == 0)
+        return -1;
+      n = PGSIZE - (dstva - va0);
+      if(n > len)
+        n = len;
+      memmove((void *)(pa0 + (dstva - va0)), src, n);
+
+      len -= n;
+      src += n;
+      dstva = va0 + PGSIZE;
+    }
   }
   return 0;
 }
@@ -443,4 +517,41 @@ kwalkaddr(pagetable_t pagetable, uint64 va)
     return 0;
   pa = PTE2PA(*pte);
   return pa;
+}
+
+uint64
+vmprint(pagetable_t pagetable)
+{
+  static int depth = 0;
+
+  if (depth == 0){
+    printf("page table %p\n", pagetable);
+  }
+  
+  depth ++ ;
+
+  // there are 2^9 = 512 PTEs in a page table because each level has 9 bits
+  for (int i = 0; i < 512; i ++){
+    pte_t pte = pagetable[i];    // get the pointer to each page table entry of the next level
+    if ((pte & PTE_V) && ((pte & (PTE_W | PTE_R | PTE_X)) == 0)){ 
+      // if page is valid & NOT leaf level -- print + call chilren recursively
+      uint64 pa = PTE2PA(pte);
+      for (int d = 0; d < depth; d++) {
+        printf(" ..");
+      }
+      printf("%d: pte %p pa %p\n", i, pte, pa);
+      vmprint((pagetable_t)pa);
+    } else if ((pte & PTE_V)){
+      // if page is valid & is leaf level -- just print
+      uint64 pa = PTE2PA(pte);
+      for (int d = 0; d < depth; d++) {
+        printf(" ..");
+      }
+      printf("%d: pte %p pa %p\n", i, pte, pa);
+    }
+  }
+
+  depth --;
+
+  return 0;
 }

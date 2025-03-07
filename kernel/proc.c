@@ -132,8 +132,10 @@ found:
 static void
 freeproc(struct proc *p)
 {
-  if(p->trapframe)
+  if(p->trapframe){
+    // printf("\n\n_______kfree in FREEPROC\n\n");
     kfree((void*)p->trapframe);
+  }
   p->trapframe = 0;
   if(p->pagetable)
     proc_freepagetable(p->pagetable, p->sz);
@@ -246,6 +248,7 @@ growproc(int n)
 int
 fork(void)
 {
+  // printf("____FORK CALLED\n");
   int i, pid;
   struct proc *np;
   struct proc *p = myproc();
@@ -393,6 +396,7 @@ wait(uint64 addr)
   // wakeups from a child's exit().
   acquire(&p->lock);
 
+  // printf("______ lock acquired");
   for(;;){
     // Scan through table looking for exited children.
     havekids = 0;
@@ -423,12 +427,14 @@ wait(uint64 addr)
       }
     }
 
+    // printf("____after for loop");
+
     // No point waiting if we don't have any children.
     if(!havekids || p->killed){
       release(&p->lock);
       return -1;
     }
-    
+    // printf("____after if");
     // Wait for a child to exit.
     sleep(p, &p->lock);  //DOC: wait-sleep
   }
