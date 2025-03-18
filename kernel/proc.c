@@ -487,8 +487,8 @@ scheduler(void)
 
       release(&p->lock);
     }
-    if(found == 0){
-      asm volatile("wfi");
+    if(found == 0){ // if there's no task found to be schedueld
+      asm volatile("wfi"); // wait for interrupt instruction -- core will go to sleep, and only resume executing when there's an interrupt
     }
   }
 }
