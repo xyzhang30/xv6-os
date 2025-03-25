@@ -9,12 +9,14 @@
 #include "defs.h"
 
 volatile static int started = 0;
+volatile static int count = 0;
 
 // start() jumps here in supervisor mode on all CPUs.
 void
 main()
 {
   if(cpuid() == 0){
+    __sync_fetch_and_add(&count, 1);
     consoleinit();
     printfinit();
     printf("\n");
@@ -36,6 +38,7 @@ main()
     __sync_synchronize();
     started = 1;
   } else {
+    __sync_fetch_and_add(&count, 1);
     while(started == 0)
       ;
     __sync_synchronize();
@@ -45,5 +48,13 @@ main()
     plicinithart();   // ask PLIC for device interrupts
   }
 
-  scheduler();        
+  if (count == 1) {
+    scheduler();
+  } else {
+    if (cpuid() == (count - 1)) {
+      monitor_thread();
+    } else {
+      scheduler();
+    }
+  }
 }

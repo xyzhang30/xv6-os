@@ -1,4 +1,5 @@
 #include "kernel/types.h"
+#include "kernel/param.h"
 #include "user.h"
 
 #undef NULL
@@ -207,6 +208,45 @@ int test6() {
     return 0;
 }
 
+volatile int test7_canExit = 0;
+
+void test7_thread(void *arg1, void* arg2) {
+    while (!test7_canExit) { }
+    exit(0);
+}
+
+//test7: large number of threads
+int test7() {
+    for (int t = 0; t < NPROC - 3; t++) {
+        int thread_pid = thread_create(test7_thread, 0, 0);
+        assert(thread_pid > 0);
+    }
+    test7_canExit = 1;
+    for (int t = 0; t < NPROC - 3; t++) {
+        thread_join();
+    }
+    printf("TEST7 PASSED\n");
+    return 0;
+}
+
+//test8: invoke test6 multiple times to check for appropriate cleanup
+int test8() {
+    for (int i = 0; i < 5; i++) {
+        int pid = fork();
+        if (pid == 0) {
+            int arg1 = 1234;
+            int thread_pid1 = thread_create(threadinthread, &arg1, 0);
+            sleep(20);
+            assert(thread_pid1 > ppid);
+            exit(0);
+        } else {
+            wait(0);
+        }
+    }
+    printf("TEST8 PASSED\n");
+    return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -217,6 +257,9 @@ main(int argc, char *argv[])
     test4();
     test5();
     test6();
+    test7();
+    test8();
+    
     exit(0);
 }
 

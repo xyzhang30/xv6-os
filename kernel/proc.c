@@ -468,6 +468,9 @@ scheduler(void)
         c->proc = p;
         swtch(&c->scheduler, &p->context);
 
+        // Keeping track of scheduler invocations for the monitor thread
+        c->times++;
+
         // Process is done running for now.
         // It should have changed its p->state before coming back.
         c->proc = 0;
@@ -688,5 +691,39 @@ procdump(void)
       state = "???";
     printf("%d %s %s", p->pid, state, p->name);
     printf("\n");
+  }
+}
+
+void monitor_thread(void) {
+  volatile struct cpu *mcpus = cpus;
+  uint64 prev_times[NCPU];
+
+  for (int c = 0; c < NCPU; c++) {
+    mcpus[c].times = 0;
+    prev_times[c] = 0;
+  }
+
+  printf("Monitor thread running on CPU %d\n", cpuid());
+
+  for (;;) {
+    // Wait for a bit before checking the CPU status again
+    for (volatile int j = 0; j < 100000000; j++);
+
+    for (int c = 0; c < (NCPU - 1); c++) {
+      // We only want to check cases in which the CPU is not idle
+      if (mcpus[c].proc != 0) {
+        uint64 times = mcpus[c].times;
+
+        // If the scheduler hasn't been invoked for this CPU core since last check,
+        // then it appears to be in a deadlock state
+        if (times == prev_times[c]){
+          printf("[Monitor] CPU %d -> No progress for a while on this core!\n", c);
+          panic("[Monitor] Detected deadlock on CPU!");
+        } else {
+          prev_times[c] = times;
+        }
+      }
+    }
+
   }
 }

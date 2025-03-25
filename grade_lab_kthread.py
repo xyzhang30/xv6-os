@@ -12,29 +12,37 @@ def test_threadtest():
         'threadtest'
     ]))
 
-@test(10, "threadmtest: test1", parent=test_threadtest)
+@test(10, "threadtest: test1", parent=test_threadtest)
 def test_threadtest_test1():
     r.match('^TEST1 PASSED$')
 
-@test(10, "threadmtest: test2", parent=test_threadtest)
+@test(10, "threadtest: test2", parent=test_threadtest)
 def test_threadtest_test2():
     r.match('^TEST2 PASSED$')
 
-@test(40, "threadmtest: test3", parent=test_threadtest)
+@test(30, "threadtest: test3", parent=test_threadtest)
 def test_threadtest_test3():
     r.match('^TEST3 PASSED$')
 
-@test(10, "threadmtest: test4", parent=test_threadtest)
+@test(10, "threadtest: test4", parent=test_threadtest)
 def test_threadtest_test4():
     r.match('^TEST4 PASSED$')
 
-@test(10, "threadmtest: test5", parent=test_threadtest)
+@test(10, "threadtest: test5", parent=test_threadtest)
 def test_threadtest_test5():
     r.match('^TEST5 PASSED$')
 
-@test(10, "threadmtest: test6", parent=test_threadtest)
+@test(10, "threadtest: test6", parent=test_threadtest)
 def test_threadtest_test6():
     r.match('^TEST6 PASSED$')
+
+@test(5, "threadtest: test7", parent=test_threadtest)
+def test_threadtest_test7():
+    r.match('^TEST7 PASSED$')
+
+@test(5, "threadtest: test8", parent=test_threadtest)
+def test_threadtest_test8():
+    r.match('^TEST8 PASSED$')
 
 @test(10, "usertests")
 def test_usertests():
