@@ -210,8 +210,8 @@ gradescope:
 		echo "ERROR: No .git directory."; \
 		false; \
 	fi
-	@if test "`git symbolic-ref HEAD`" = "refs/heads/main"; then \
-		echo "ERROR: You are on the main branch, not your lab branch."; \
+	@if test "`git symbolic-ref HEAD`" = "refs/heads/kthread"; then \
+		echo "ERROR: You are on the kthread branch, not your lab branch."; \
 		false; \
 	fi
 	@if test -n "`git status -s`"; then \
@@ -221,7 +221,7 @@ gradescope:
 		test "$$r" = y; \
 	fi
 	rm -f submission.zip
-	git archive --output=submission.zip HEAD $$(git diff -w --diff-filter=ACMRTUXB --name-only $$(git log --format="%H" -n 1 origin/main) HEAD)
+	git archive --output=submission.zip HEAD $$(git diff -w --diff-filter=ACMRTUXB --name-only $$(git log --format="%H" -n 1 origin/kthread) HEAD)
 
 gradescope-all:
 	rm -f submission.zip
