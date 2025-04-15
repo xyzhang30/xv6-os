@@ -89,13 +89,17 @@ struct proc {
 
   // p->lock must be held when using these:
   enum procstate state;        // Process state
-  struct proc *parent;         // Parent process
+  struct proc *parent;         // Parent (whoever cloned/forked this struct proc)
+  struct proc *thread_parent;  // parent thread
   void *chan;                  // If non-zero, sleeping on chan
   int killed;                  // If non-zero, have been killed
   int xstate;                  // Exit status to be returned to parent's wait
   int pid;                     // Process ID
+  int is_thread;               // = 1 means struct proc is tcb; = 0 means struct proc is process
+  struct proc *main_parent;    // main thread (must be a process)
 
   // these are private to the process, so p->lock need not be held.
+  uint64 stack_old;
   uint64 kstack;               // Virtual address of kernel stack
   uint64 sz;                   // Size of process memory (bytes)
   pagetable_t pagetable;       // Page table
@@ -106,3 +110,9 @@ struct proc {
   char name[16];               // Process name (debugging)
   uint64 trap_va;              // trapframe va for threads
 };
+
+uint64 clone(void* start_routine, void* arg1, void* arg2, void* stack);
+uint64 join(void **stack);
+
+// struct proc* allocproc(void);
+// void freeproc(struct proc *p);

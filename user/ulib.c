@@ -134,3 +134,36 @@ memcpy(void *dst, const void *src, uint n)
 {
   return memmove(dst, src, n);
 }
+
+
+
+int 
+thread_create(void (*start_routine)(void *, void *), void *arg1, void *arg2)
+{
+  // allocate new stack for new thread (thread share memory space but don't share stack)
+  uint64 * stack = malloc(4096);
+  if (stack == 0) {
+    return -1;
+  }
+  
+  // calls clone with new 
+  int pid = clone(start_routine, arg1, arg2, stack); // clone (syscall wrapper) creates a new thread with the given stack pointer; start_routine is the function to execute when new thread gets scheduled
+  return pid;
+}
+
+
+int 
+thread_join()
+{
+  
+  //calls join to wait for any 1 child thread to terminate 
+  void* stack;
+  int pid = join(&stack); // join (syscall wrapper) will copy the thread's stack pointer to stack if there exist a thread
+  if (pid == -1){
+    return -1; // return -1 on failure or if there's no child thread to wait for
+  }
+
+  // thread_join is responsible for freeing the stack because it was allocated in user space (in thread_create)
+  free(stack); // free() provided in umalloc.c, free the malloc'd memory 
+  return pid; 
+}

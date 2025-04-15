@@ -17,6 +17,7 @@ struct proc *initproc;
 
 int nextpid = 1;
 struct spinlock pid_lock;
+struct spinlock pgtablewalk_lock;
 
 extern void forkret(void);
 static void wakeup1(struct proc *chan);
@@ -29,6 +30,7 @@ procinit(void)
   struct proc *p;
   
   initlock(&pid_lock, "nextpid");
+  initlock(&pgtablewalk_lock, "trap_va");
   for(p = proc; p < &proc[NPROC]; p++) {
       initlock(&p->lock, "proc");
 
@@ -90,7 +92,7 @@ allocpid() {
 // If found, initialize state required to run in the kernel,
 // and return with p->lock held.
 // If there are no free procs, return 0.
-static struct proc*
+struct proc*
 allocproc(void)
 {
   struct proc *p;
@@ -122,31 +124,70 @@ found:
   memset(&p->context, 0, sizeof(p->context));
   p->context.ra = (uint64)forkret;
   p->context.sp = p->kstack + PGSIZE;
-
+  p->is_thread = 0;
   return p;
 }
 
 // free a proc structure and the data hanging from it,
 // including user pages.
 // p->lock must be held.
-static void
+void
 freeproc(struct proc *p)
 {
-  if(p->trapframe)
-    kfree((void*)p->trapframe);
-  p->trapframe = 0;
-  if(p->pagetable)
+  // if(p->trapframe)
+  //   kfree((void*)p->trapframe);
+  // p->trapframe = 0;
+
+  // if(p->is_thread){
+  //   uvmunmap(p->pagetable, p->trap_va, PGSIZE, 1);
+  // }
+
+  if(p->is_thread) {
+    uvmunmap(p->pagetable, p->trap_va, PGSIZE, 1);
+  } else {
+    if(p->trapframe) {
+      kfree((void*)p->trapframe);
+      p->trapframe = 0;
+    }
+  }
+
+
+  if(!p->is_thread && p->pagetable){ // only free the page table if p is a process 
     proc_freepagetable(p->pagetable, p->sz);
+  }
   p->pagetable = 0;
   p->sz = 0;
   p->pid = 0;
   p->parent = 0;
+  p->main_parent = 0;
   p->name[0] = 0;
   p->chan = 0;
   p->killed = 0;
   p->xstate = 0;
   p->state = UNUSED;
 }
+
+// ________________ORIGINAL FREEPROC_______________
+// static void
+// freeproc(struct proc *p)
+// {
+//   if(p->trapframe)
+//     kfree((void*)p->trapframe);
+//   p->trapframe = 0;
+//   if(p->pagetable)
+//     proc_freepagetable(p->pagetable, p->sz);
+//   p->pagetable = 0;
+//   p->sz = 0;
+//   p->pid = 0;
+//   p->parent = 0;
+//   p->name[0] = 0;
+//   p->chan = 0;
+//   p->killed = 0;
+//   p->xstate = 0;
+//   p->state = UNUSED;
+// }
+// ________________ORIGINAL FREEPROC_______________
+
 
 // Create a page table for a given process,
 // with no user pages, but with trampoline pages.
@@ -228,8 +269,15 @@ growproc(int n)
 {
   uint sz;
   struct proc *p = myproc();
+  struct proc *main_proc;
 
-  sz = p->sz;
+  if(p->is_thread)
+    main_proc = p->main_parent;
+  else
+    main_proc = p;
+  
+  sz = main_proc->sz;
+  
   if(n > 0){
     if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
       return -1;
@@ -237,9 +285,40 @@ growproc(int n)
   } else if(n < 0){
     sz = uvmdealloc(p->pagetable, sz, sz + n);
   }
+  main_proc->sz = sz;
+
+  for(struct proc *np = proc; np < &proc[NPROC]; np++){
+    if(np->is_thread && np->main_parent == main_proc) {
+      np->sz = sz;
+    }
+  }
+
   p->sz = sz;
+
   return 0;
 }
+
+// _____ ORIGINAL GROWPROC _________
+// int
+// growproc(int n)
+// {
+//   uint sz;
+//   struct proc *p = myproc();
+  
+//   sz = p->sz;
+
+//   if(n > 0){
+//     if((sz = uvmalloc(p->pagetable, sz, sz + n)) == 0) {
+//       return -1;
+//     }
+//   } else if(n < 0){
+//     sz = uvmdealloc(p->pagetable, sz, sz + n);
+//   }
+//   p->sz = sz;
+//   return 0;
+// }
+// _____ ORIGINAL GROWPROC _________
+
 
 // Create a new process, copying the parent.
 // Sets up child kernel stack to return as if from fork() system call.
@@ -264,6 +343,7 @@ fork(void)
   np->sz = p->sz;
 
   np->parent = p;
+  np->main_parent = np;
 
   // copy saved user registers.
   *(np->trapframe) = *(p->trapframe);
@@ -322,23 +402,49 @@ exit(int status)
 {
   struct proc *p = myproc();
 
+  printf("EXIT: pid=%d name=%s is_thread=%d\n", p->pid, p->name, p->is_thread);
+
   if(p == initproc)
     panic("init exiting");
 
-  // Close all open files.
-  for(int fd = 0; fd < NOFILE; fd++){
-    if(p->ofile[fd]){
-      struct file *f = p->ofile[fd];
-      fileclose(f);
-      p->ofile[fd] = 0;
+  if (!p->is_thread){ //only close all open files when a process is exiting (not for threads)
+    // Close all open files.
+    for(int fd = 0; fd < NOFILE; fd++){
+      if(p->ofile[fd]){
+        struct file *f = p->ofile[fd];
+        fileclose(f);
+        p->ofile[fd] = 0;
+      }
     }
   }
 
-  begin_op();
-  iput(p->cwd);
-  end_op();
-  p->cwd = 0;
+  struct proc *np;
 
+  if (!p->is_thread){
+    // if process exits, exit all of its children
+    for(np = proc; np < &proc[NPROC]; np++){
+      if (np->main_parent == p){
+        acquire(&np->lock);
+        np->killed = 1;  // Mark the thread for termination
+        // Wake up the thread if it is sleeping so it can exit
+        if (np->state == SLEEPING){
+          np->state = RUNNABLE;
+        }
+        release(&np->lock);
+      }
+    }
+  }
+
+  // begin_op();
+  // iput(p->cwd);
+  // end_op();
+  // p->cwd = 0;
+  if (!p->is_thread && p->cwd) {
+    begin_op();
+    iput(p->cwd);
+    end_op();
+    p->cwd = 0;
+  }
   // we might re-parent a child to init. we can't be precise about
   // waking up init, since we can't acquire its lock once we've
   // acquired any other proc lock. so wake up init whether that's
@@ -365,7 +471,9 @@ exit(int status)
   acquire(&p->lock);
 
   // Give any children to init.
-  reparent(p);
+  if (!p->is_thread){
+    reparent(p);
+  }
 
   // Parent might be sleeping in wait().
   wakeup1(original_parent);
@@ -374,11 +482,79 @@ exit(int status)
   p->state = ZOMBIE;
 
   release(&original_parent->lock);
+  printf("exited\n");
 
   // Jump into the scheduler, never to return.
   sched();
   panic("zombie exit");
 }
+
+
+// _____________ORIGINAL EXIT_______________
+// void
+// exit(int status)
+// {
+//   struct proc *p = myproc();
+
+//   if(p == initproc)
+//     panic("init exiting");
+
+//   // Close all open files.
+//   for(int fd = 0; fd < NOFILE; fd++){
+//     if(p->ofile[fd]){
+//       struct file *f = p->ofile[fd];
+//       fileclose(f);
+//       p->ofile[fd] = 0;
+//     }
+//   }
+
+//   begin_op();
+//   iput(p->cwd);
+//   end_op();
+//   p->cwd = 0;
+
+//   // we might re-parent a child to init. we can't be precise about
+//   // waking up init, since we can't acquire its lock once we've
+//   // acquired any other proc lock. so wake up init whether that's
+//   // necessary or not. init may miss this wakeup, but that seems
+//   // harmless.
+//   acquire(&initproc->lock);
+//   wakeup1(initproc);
+//   release(&initproc->lock);
+
+//   // grab a copy of p->parent, to ensure that we unlock the same
+//   // parent we locked. in case our parent gives us away to init while
+//   // we're waiting for the parent lock. we may then race with an
+//   // exiting parent, but the result will be a harmless spurious wakeup
+//   // to a dead or wrong process; proc structs are never re-allocated
+//   // as anything else.
+//   acquire(&p->lock);
+//   struct proc *original_parent = p->parent;
+//   release(&p->lock);
+  
+//   // we need the parent's lock in order to wake it up from wait().
+//   // the parent-then-child rule says we have to lock it first.
+//   acquire(&original_parent->lock);
+
+//   acquire(&p->lock);
+
+//   // Give any children to init.
+//   reparent(p);
+
+//   // Parent might be sleeping in wait().
+//   wakeup1(original_parent);
+
+//   p->xstate = status;
+//   p->state = ZOMBIE;
+
+//   release(&original_parent->lock);
+
+//   // Jump into the scheduler, never to return.
+//   sched();
+//   panic("zombie exit");
+// }
+// _____________ORIGINAL EXIT_______________
+
 
 // Wait for a child process to exit and return its pid.
 // Return -1 if this process has no children.
@@ -391,7 +567,7 @@ wait(uint64 addr)
 
   // hold p->lock for the whole time to avoid lost
   // wakeups from a child's exit().
-  acquire(&p->lock);
+  acquire(&p->lock); 
 
   for(;;){
     // Scan through table looking for exited children.
@@ -400,7 +576,7 @@ wait(uint64 addr)
       // this code uses np->parent without holding np->lock.
       // acquiring the lock first would cause a deadlock,
       // since np might be an ancestor, and we already hold p->lock.
-      if(np->parent == p){
+      if(np->is_thread == 0 && np->parent == p){  //only wait on child procs not threads
         // np->parent can't change between the check and the acquire()
         // because only the parent changes it, and we're the parent.
         acquire(&np->lock);
@@ -724,6 +900,134 @@ void monitor_thread(void) {
         }
       }
     }
+
+  }
+}
+
+
+uint64 
+clone(void* start_routine, void* arg1, void* arg2, void* stack)
+{
+
+  printf("INSIDE CLONE\n");
+  // create a new thread and TCB (thread control block) (struct proc)
+  struct proc *tcb;
+  struct proc *p = myproc();
+
+  if((tcb = allocproc()) == 0){ // allocate the new tcb
+    return -1;
+  }
+  
+  uint64 candidate_va = 0;
+
+  acquire(&pgtablewalk_lock);
+  // look for free page in the page table + map it
+  for (candidate_va = TRAPFRAME - PGSIZE; candidate_va >= 0x1000; candidate_va -= PGSIZE) {
+    if (kwalkaddr(p->pagetable, candidate_va) == 0) {
+      break;
+    }
+  }
+  
+  if(candidate_va < 0x1000) {
+    release(&pgtablewalk_lock);
+    kfree(tcb->trapframe);
+    freeproc(tcb);
+    return -1;  // No available VA
+  }
+  
+  if (mappages(p->pagetable, candidate_va, PGSIZE, (uint64)tcb->trapframe, PTE_R | PTE_W) < 0) {
+    release(&pgtablewalk_lock);
+    kfree(tcb->trapframe);
+    freeproc(tcb);
+    return -1;
+  }
+
+  tcb->trap_va = candidate_va;
+
+  release(&pgtablewalk_lock);
+
+  tcb->pagetable = p->pagetable; // threads share the same pagetable
+  tcb->sz = p->sz;
+  tcb->parent = p; // new proc's parent is current myproc
+  tcb->main_parent = p->main_parent;
+  tcb->is_thread = 1;
+
+  // set epc, arg (a0, a1), and stack pointer from arguments
+  tcb->trapframe->epc = (uint64)start_routine;
+  tcb->trapframe->a0 = (uint64)arg1;
+  tcb->trapframe->a1 = (uint64)arg2;
+  tcb->stack_old = ((uint64)stack + (4096-1)) & ~(4096-1);  
+  tcb->trapframe->sp = ((uint64)stack + (4096-1)) & ~(4096-1);
+  tcb->trapframe->ra = (uint64)exit;
+  
+  tcb->state = RUNNABLE;
+  
+  release(&tcb->lock);
+
+  printf("\nafter clone pid: %d\n", tcb->pid);
+  return tcb->pid;
+}
+
+
+uint64
+join(void **stack)
+{
+  // printf("JOIN called\n");
+  struct proc *np;
+  int havekids, pid;
+
+  struct proc *p = myproc();
+  printf("JOIN called on pid = %d \n", p->pid);
+  // hold p->lock for the whole time to avoid lost
+  // wakeups from a child's exit().
+  acquire(&p->lock);
+
+  for(;;){
+    // Scan through table looking for exited children.
+    havekids = 0;
+
+    for(np = proc; np < &proc[NPROC]; np++){
+      // this code uses np->parent without holding np->lock.
+      // acquiring the lock first would cause a deadlock,
+      // since np might be an ancestor, and we already hold p->lock.
+      if(np->is_thread == 1 && np->parent == p){ // threads that have p as parent
+        printf("found child\n");
+        // np->parent can't change between the check and the acquire()
+        // because only the parent changes it, and we're the parent.
+        acquire(&np->lock);
+        havekids = 1;
+        if(np->state == ZOMBIE){
+          // Found one.
+          pid = np->pid;
+          // *stack = (void *)np->trapframe->sp;
+          // *stack = (void*)np->stack_base;
+          printf("new stack: %p\n", stack);
+          if(copyout(p->pagetable, (uint64) stack, (char *)&(np->stack_old),
+                                  sizeof(np->stack_old)) < 0) {
+            release(&np->lock);
+            release(&p->lock);
+            // printf("STACK_OLD: %p\n", np->stack_old);
+            printf("JOIN returned -1 in copyout\n");
+            return -1;
+          }
+          freeproc(np);
+          release(&np->lock);
+          release(&p->lock);
+          return pid;
+        }
+        release(&np->lock);
+      }
+    }
+
+    // No point waiting if we don't have any children.
+    if(!havekids || p->killed){
+      release(&p->lock);
+      printf("JOIN returned -1 in no kids\n");
+      return -1;
+    }
+    
+    // Wait for a child to exit.
+    sleep(p, &p->lock);  //DOC: wait-sleep
 
   }
 }

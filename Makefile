@@ -148,7 +148,7 @@ UPROGS=\
 	$U/_alloctest\
 	$U/_specialtest\
 	$U/_umalloc\
-	# $U/_threadtest\
+	$U/_threadtest\
 	# $U/_symlinktest\
 	# $U/_largefiletest\
 

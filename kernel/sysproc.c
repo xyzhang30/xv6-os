@@ -95,3 +95,40 @@ sys_uptime(void)
   release(&tickslock);
   return xticks;
 }
+
+
+uint64 
+sys_clone(void)
+{
+  // get the arguments 
+  void (*start_routine)(void*, void*);
+  void *arg1;
+  void *arg2;
+  void *stack;
+
+  if (argaddr(0, (uint64 *)&start_routine) < 0 || 
+      argaddr(1, (uint64 *)&arg1) < 0 || 
+      argaddr(2, (uint64 *)&arg2) < 0 || 
+      argaddr(3, (uint64 *)&stack) < 0) {
+    return -1;
+  } 
+
+  printf("STACK WHEN CREATING: %p\n", stack);
+  return clone(start_routine, arg1, arg2, stack);
+}
+
+uint64
+sys_join(void)
+{
+  void *stack;
+
+  if (argaddr(0, (uint64 *)&stack) < 0){
+    return -1;
+  } 
+
+  int i = join(stack);
+  printf("STACK WHEN JOINING: %p\n", stack);
+  // return join(stack);
+  return i;
+  // return 0;
+}
