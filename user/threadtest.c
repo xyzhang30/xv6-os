@@ -95,6 +95,7 @@ int test1(){
     uint64 arg2 = 2;
 
     int thread_pid1 = thread_create(emptytest, &arg1, &arg2);
+
     int thread_pid2 = thread_create(emptytest, &arg1, &arg2);
 
     assert(thread_pid1 > ppid);
@@ -108,11 +109,9 @@ int test1(){
 int test2(){
     int join_pid = thread_join();
     assert(join_pid > 0);
-
     join_pid = thread_join();
     assert(join_pid > 0);
-
-    printf("\nTEST2 PASSED\n");
+    printf("TEST2 PASSED\n");
     return 0;
 }
 
@@ -123,8 +122,9 @@ int test3(){
     uint64 arg2 = 2;
 
     int thread_pid1 = thread_create(stacktest, &arg1, &arg2);
+
     int thread_pid2 = thread_create(heaptest, &arg1, &arg2);
-    
+
     assert(thread_pid1 > 0);
     assert(thread_pid2 > 0);
 
@@ -194,22 +194,14 @@ int test5() {
 
 //test6: thread in thread
 int test6() {
-    printf("\n\n\n\nTEST 6 START\n");
     int pid = fork();
-    printf("after fork(): pid = %d\n", pid);
     if (pid == 0) {
         int arg1 = 1234;
-        printf("calling thread_create()\n");
         int thread_pid1 = thread_create(threadinthread, &arg1, 0);
-        printf("after thread_create()\n");
         sleep(20);
-        printf("after sleep\n");
         assert(thread_pid1 > ppid);
-        printf("after assert()\n");
         exit(0);
-        printf("child proc exited\n");
     } else {
-        printf("calling wait()\n");
         wait(0);
         printf("TEST6 PASSED\n");
     }

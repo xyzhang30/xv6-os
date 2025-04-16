@@ -328,7 +328,7 @@ fork(void)
   int i, pid;
   struct proc *np;
   struct proc *p = myproc();
-  printf("parent proc: %d\n", p->pid);
+  // printf("parent proc: %d\n", p->pid);
 
   // Allocate process.
   if((np = allocproc()) == 0){
@@ -402,7 +402,7 @@ void
 exit(int status)
 {
   struct proc *p = myproc();
-  printf("EXIT: pid=%d name=%s is_thread=%d\n", p->pid, p->name, p->is_thread);
+  // printf("EXIT: pid=%d name=%s is_thread=%d\n", p->pid, p->name, p->is_thread);
 
   if(p == initproc)
     panic("init exiting");
@@ -418,47 +418,6 @@ exit(int status)
     }
   }
 
-  // if (!p->is_thread) {
-  //   struct proc *np;
-  //   // Mark all child threads as killed and wake them up.
-  //   acquire(&p->lock);
-  //   for (np = proc; np < &proc[NPROC]; np++) {
-  //     if (np->is_thread && np->main_parent == p) {
-  //       acquire(&np->lock);
-  //       np->killed = 1;
-  //       if (np->state == SLEEPING) {
-  //         np->state = RUNNABLE;
-  //       }
-  //       release(&np->lock);
-  //     }
-  //   }
-  //   release(&p->lock);
-  
-  //   // Now wait until all child threads have exited.
-  //   acquire(&p->lock);
-  //   for (;;) {
-  //     int alive = 0;
-  //     // For each child thread, check its state.
-  //     for (np = proc; np < &proc[NPROC]; np++) {
-  //       if (np->is_thread && np->main_parent == p) {
-  //         acquire(&np->lock);
-  //         if (np->state != ZOMBIE) {
-  //           alive++;  // Count threads still active.
-  //         } else {
-  //           // If the thread has exited, clean it up.
-  //           freeproc(np);
-  //         }
-  //         release(&np->lock);
-  //       }
-  //     }
-  //     if (alive == 0)  // No active child threads remain.
-  //       break;
-      
-  //     // Sleep on the parent's channel until a child wakes us up.
-  //     sleep(p, &p->lock);
-  //   }
-  //   release(&p->lock);
-  // }
   if (!p->is_thread) {
     // mark all child threads as killed and wake them up to exit
     struct proc *np;
@@ -536,7 +495,7 @@ exit(int status)
     reparent(p);
   }
 
-  printf("original parent to be woken up by %d: %d\n", p->pid, original_parent->pid);
+  // printf("original parent to be woken up by %d: %d\n", p->pid, original_parent->pid);
   // Parent might be sleeping in wait().
   wakeup1(original_parent);
 
@@ -546,7 +505,7 @@ exit(int status)
   release(&original_parent->lock);
   // printf("exited\n");
 
-  printf("calling scheduler\n");
+  // printf("calling scheduler\n");
   // Jump into the scheduler, never to return.
   sched();
   panic("zombie exit");
@@ -980,7 +939,7 @@ clone(void* start_routine, void* arg1, void* arg2, void* stack)
   if((tcb = allocproc()) == 0){ // allocate the new tcb
     return -1;
   }
-  printf("CLONE: parent = %d, new thread = %d\n", p->pid, tcb->pid);
+  // printf("CLONE: parent = %d, new thread = %d\n", p->pid, tcb->pid);
 
   
   uint64 candidate_va = 0;

@@ -113,7 +113,7 @@ sys_clone(void)
     return -1;
   } 
 
-  printf("STACK WHEN CREATING: %p\n", stack);
+  // printf("STACK WHEN CREATING: %p\n", stack);
   return clone(start_routine, arg1, arg2, stack);
 }
 
@@ -127,7 +127,7 @@ sys_join(void)
   } 
 
   int i = join(stack);
-  printf("STACK WHEN JOINING: %p\n", stack);
+  // printf("STACK WHEN JOINING: %p\n", stack);
   // return join(stack);
   return i;
   // return 0;
