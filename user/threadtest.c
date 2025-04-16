@@ -91,16 +91,12 @@ heaptest(void *arg1, void* arg2) {
 
 //test1: thread create function
 int test1(){
-    printf("Creating first thread with args:");
     uint64 arg1 = 1;
     uint64 arg2 = 2;
 
     int thread_pid1 = thread_create(emptytest, &arg1, &arg2);
-    printf("_____After create 1\n");
-
     int thread_pid2 = thread_create(emptytest, &arg1, &arg2);
 
-    printf("___after create 2\n");
     assert(thread_pid1 > ppid);
     assert(thread_pid2 > ppid);
 
@@ -110,15 +106,12 @@ int test1(){
 
 //test2: thread join function
 int test2(){
-    printf("\n\n TEST 2 STARTING\n");
-    // printf("\n before join 1\n");
     int join_pid = thread_join();
-    // printf("\n after join 1: join pid = \n" + join_pid);
     assert(join_pid > 0);
-    // printf("\n after assert 1\n");
+
     join_pid = thread_join();
-    // printf("\n after join 2\n");
     assert(join_pid > 0);
+
     printf("\nTEST2 PASSED\n");
     return 0;
 }
@@ -129,11 +122,8 @@ int test3(){
     uint64 arg1 = 1;
     uint64 arg2 = 2;
 
-    printf("\n\n\n\nSTARTING TEST 3\n");
     int thread_pid1 = thread_create(stacktest, &arg1, &arg2);
-    printf("after create 1\n");
     int thread_pid2 = thread_create(heaptest, &arg1, &arg2);
-    printf("after create 2\n");
     
     assert(thread_pid1 > 0);
     assert(thread_pid2 > 0);
@@ -204,14 +194,22 @@ int test5() {
 
 //test6: thread in thread
 int test6() {
+    printf("\n\n\n\nTEST 6 START\n");
     int pid = fork();
+    printf("after fork(): pid = %d\n", pid);
     if (pid == 0) {
         int arg1 = 1234;
+        printf("calling thread_create()\n");
         int thread_pid1 = thread_create(threadinthread, &arg1, 0);
+        printf("after thread_create()\n");
         sleep(20);
+        printf("after sleep\n");
         assert(thread_pid1 > ppid);
+        printf("after assert()\n");
         exit(0);
+        printf("child proc exited\n");
     } else {
+        printf("calling wait()\n");
         wait(0);
         printf("TEST6 PASSED\n");
     }

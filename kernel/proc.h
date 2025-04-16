@@ -111,8 +111,6 @@ struct proc {
   uint64 trap_va;              // trapframe va for threads
 };
 
-uint64 clone(void* start_routine, void* arg1, void* arg2, void* stack);
-uint64 join(void **stack);
 
 // struct proc* allocproc(void);
 // void freeproc(struct proc *p);

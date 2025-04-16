@@ -328,6 +328,7 @@ fork(void)
   int i, pid;
   struct proc *np;
   struct proc *p = myproc();
+  printf("parent proc: %d\n", p->pid);
 
   // Allocate process.
   if((np = allocproc()) == 0){
@@ -401,7 +402,6 @@ void
 exit(int status)
 {
   struct proc *p = myproc();
-
   printf("EXIT: pid=%d name=%s is_thread=%d\n", p->pid, p->name, p->is_thread);
 
   if(p == initproc)
@@ -418,27 +418,85 @@ exit(int status)
     }
   }
 
-  struct proc *np;
-
-  if (!p->is_thread){
-    // if process exits, exit all of its children
-    for(np = proc; np < &proc[NPROC]; np++){
-      if (np->main_parent == p){
+  // if (!p->is_thread) {
+  //   struct proc *np;
+  //   // Mark all child threads as killed and wake them up.
+  //   acquire(&p->lock);
+  //   for (np = proc; np < &proc[NPROC]; np++) {
+  //     if (np->is_thread && np->main_parent == p) {
+  //       acquire(&np->lock);
+  //       np->killed = 1;
+  //       if (np->state == SLEEPING) {
+  //         np->state = RUNNABLE;
+  //       }
+  //       release(&np->lock);
+  //     }
+  //   }
+  //   release(&p->lock);
+  
+  //   // Now wait until all child threads have exited.
+  //   acquire(&p->lock);
+  //   for (;;) {
+  //     int alive = 0;
+  //     // For each child thread, check its state.
+  //     for (np = proc; np < &proc[NPROC]; np++) {
+  //       if (np->is_thread && np->main_parent == p) {
+  //         acquire(&np->lock);
+  //         if (np->state != ZOMBIE) {
+  //           alive++;  // Count threads still active.
+  //         } else {
+  //           // If the thread has exited, clean it up.
+  //           freeproc(np);
+  //         }
+  //         release(&np->lock);
+  //       }
+  //     }
+  //     if (alive == 0)  // No active child threads remain.
+  //       break;
+      
+  //     // Sleep on the parent's channel until a child wakes us up.
+  //     sleep(p, &p->lock);
+  //   }
+  //   release(&p->lock);
+  // }
+  if (!p->is_thread) {
+    // mark all child threads as killed and wake them up to exit
+    struct proc *np;
+    acquire(&p->lock);
+    for (np = proc; np < &proc[NPROC]; np++) {
+      if (np->is_thread && np->main_parent == p) {
         acquire(&np->lock);
-        np->killed = 1;  // Mark the thread for termination
-        // Wake up the thread if it is sleeping so it can exit
-        if (np->state == SLEEPING){
+        np->killed = 1; 
+        if (np->state == SLEEPING) {  
           np->state = RUNNABLE;
         }
         release(&np->lock);
       }
     }
+    release(&p->lock);
+  
+    // wait for all child threads to exit.
+    acquire(&p->lock);
+    for (;;) {
+      int alive = 0;
+      for (np = proc; np < &proc[NPROC]; np++) {
+        if (np->is_thread && np->main_parent == p) {
+          acquire(&np->lock);
+          if (np->state != ZOMBIE) {
+            alive++; // count number of alive child threads
+          } else {  
+            freeproc(np);
+          }
+          release(&np->lock);
+        }
+      }
+      if (alive == 0) // if the looping through all procs didn't find a child
+        break; // break from waiting
+      sleep(p, &p->lock); // sleep until some child exits
+    }
+    release(&p->lock);
   }
 
-  // begin_op();
-  // iput(p->cwd);
-  // end_op();
-  // p->cwd = 0;
   if (!p->is_thread && p->cwd) {
     begin_op();
     iput(p->cwd);
@@ -461,7 +519,10 @@ exit(int status)
   // to a dead or wrong process; proc structs are never re-allocated
   // as anything else.
   acquire(&p->lock);
-  struct proc *original_parent = p->parent;
+  struct proc *original_parent = p->main_parent;
+  if (p->pid == p->main_parent->pid){
+    original_parent = p->parent;
+  }
   release(&p->lock);
   
   // we need the parent's lock in order to wake it up from wait().
@@ -475,6 +536,7 @@ exit(int status)
     reparent(p);
   }
 
+  printf("original parent to be woken up by %d: %d\n", p->pid, original_parent->pid);
   // Parent might be sleeping in wait().
   wakeup1(original_parent);
 
@@ -482,8 +544,9 @@ exit(int status)
   p->state = ZOMBIE;
 
   release(&original_parent->lock);
-  printf("exited\n");
+  // printf("exited\n");
 
+  printf("calling scheduler\n");
   // Jump into the scheduler, never to return.
   sched();
   panic("zombie exit");
@@ -909,7 +972,7 @@ uint64
 clone(void* start_routine, void* arg1, void* arg2, void* stack)
 {
 
-  printf("INSIDE CLONE\n");
+  // printf("INSIDE CLONE\n");
   // create a new thread and TCB (thread control block) (struct proc)
   struct proc *tcb;
   struct proc *p = myproc();
@@ -917,6 +980,8 @@ clone(void* start_routine, void* arg1, void* arg2, void* stack)
   if((tcb = allocproc()) == 0){ // allocate the new tcb
     return -1;
   }
+  printf("CLONE: parent = %d, new thread = %d\n", p->pid, tcb->pid);
+
   
   uint64 candidate_va = 0;
 
@@ -956,15 +1021,15 @@ clone(void* start_routine, void* arg1, void* arg2, void* stack)
   tcb->trapframe->epc = (uint64)start_routine;
   tcb->trapframe->a0 = (uint64)arg1;
   tcb->trapframe->a1 = (uint64)arg2;
-  tcb->stack_old = ((uint64)stack + (4096-1)) & ~(4096-1);  
-  tcb->trapframe->sp = ((uint64)stack + (4096-1)) & ~(4096-1);
+  tcb->stack_old = (uint64)stack;
+  tcb->trapframe->sp = ((uint64)stack + (4096-1));
   tcb->trapframe->ra = (uint64)exit;
   
   tcb->state = RUNNABLE;
   
   release(&tcb->lock);
 
-  printf("\nafter clone pid: %d\n", tcb->pid);
+  // printf("\nafter clone pid: %d\n", tcb->pid);
   return tcb->pid;
 }
 
@@ -977,7 +1042,7 @@ join(void **stack)
   int havekids, pid;
 
   struct proc *p = myproc();
-  printf("JOIN called on pid = %d \n", p->pid);
+  // printf("JOIN called on pid = %d \n", p->pid);
   // hold p->lock for the whole time to avoid lost
   // wakeups from a child's exit().
   acquire(&p->lock);
@@ -991,7 +1056,7 @@ join(void **stack)
       // acquiring the lock first would cause a deadlock,
       // since np might be an ancestor, and we already hold p->lock.
       if(np->is_thread == 1 && np->parent == p){ // threads that have p as parent
-        printf("found child\n");
+        // printf("found child\n");
         // np->parent can't change between the check and the acquire()
         // because only the parent changes it, and we're the parent.
         acquire(&np->lock);
@@ -1001,18 +1066,19 @@ join(void **stack)
           pid = np->pid;
           // *stack = (void *)np->trapframe->sp;
           // *stack = (void*)np->stack_base;
-          printf("new stack: %p\n", stack);
+          // printf("new stack: %p\n", stack);
           if(copyout(p->pagetable, (uint64) stack, (char *)&(np->stack_old),
                                   sizeof(np->stack_old)) < 0) {
             release(&np->lock);
             release(&p->lock);
             // printf("STACK_OLD: %p\n", np->stack_old);
-            printf("JOIN returned -1 in copyout\n");
+            // printf("JOIN returned -1 in copyout\n");
             return -1;
           }
           freeproc(np);
           release(&np->lock);
           release(&p->lock);
+          // printf("STACK WHEN JOINING: %p\n", np->stack_old);
           return pid;
         }
         release(&np->lock);
