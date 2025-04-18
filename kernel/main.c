@@ -16,6 +16,12 @@ main()
 {
   if(cpuid() == 0){
     consoleinit();
+
+    //init functions for devices
+    nullinit();
+    zeroinit();
+    randominit();
+
     printfinit();
     printf("\n");
     printf("xv6 kernel is booting\n");

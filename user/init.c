@@ -16,8 +16,17 @@ main(void)
     mknod("console", 1, 1);
     open("console", O_RDWR);
   }
+
+  // init is the first process to run on boot up, so the fd table is empty. we opened console so fd0 becomes console
+  // doing dup(0) twices sets fd1 and fd2 to both the console, and they are used as stdin, stdout and stderr
   dup(0);  // stdout
   dup(0);  // stderr
+
+  mkdir("dev");
+  mknod("dev/null", 2, 1);
+  mknod("dev/zero", 3, 1);
+  mknod("dev/random", 4, 1);
+  mknod("dev/uptime", 5, 1);
 
   for(;;){
     printf("init: starting sh\n");

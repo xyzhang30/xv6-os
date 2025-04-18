@@ -35,7 +35,7 @@ zerowrite(struct file *f, int user_src, uint64 src, int n)
 
 
 //
-// user read()s from the null device go here.
+// user read()s from the zero device go here.
 //
 int
 zeroread(struct file *f, int user_dst, uint64 dst, int n)
@@ -43,7 +43,7 @@ zeroread(struct file *f, int user_dst, uint64 dst, int n)
     // user_dst is a flag --> 1 when dst is a user space addr, 0 when dst is a kernel space addr
     // dst is the addr to read from
     // n is the length to read
-    
+
     acquire(&zero.lock);
 
     int nul = 0;

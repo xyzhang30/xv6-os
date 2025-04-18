@@ -22,6 +22,15 @@ void            consoleinit(void);
 void            consoleintr(int);
 void            consputc(int);
 
+// null.c
+void            nullinit(void);
+
+//zero.c
+void            zeroinit(void);
+
+//random.c
+void            randominit(void);
+
 // exec.c
 int             exec(char*, char**);
 
