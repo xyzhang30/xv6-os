@@ -31,6 +31,9 @@ void            zeroinit(void);
 //random.c
 void            randominit(void);
 
+//uptime.c
+void            uptimeinit(void);
+
 // exec.c
 int             exec(char*, char**);
 

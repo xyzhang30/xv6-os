@@ -21,6 +21,7 @@ main()
     nullinit();
     zeroinit();
     randominit();
+    uptimeinit();
 
     printfinit();
     printf("\n");
