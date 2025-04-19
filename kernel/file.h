@@ -27,7 +27,7 @@ struct inode {
   short minor;        // minor number = part of device (disk1, disk2, etc) --> which specific device of that driver (i.e.: if the same driver manages multiple things, like multiple disks or multiple serial ports)
   short nlink;
   uint size;
-  uint addrs[NDIRECT+1];
+  uint addrs[NDIRECT+2];
 };
 
 // map major device number to device functions.

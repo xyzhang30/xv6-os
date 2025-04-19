@@ -24,9 +24,11 @@ struct superblock {
 
 #define FSMAGIC 0x10203040
 
-#define NDIRECT 12
-#define NINDIRECT (BSIZE / sizeof(uint))
-#define MAXFILE (NDIRECT + NINDIRECT)
+// #define NDIRECT 12
+#define NDIRECT 11 // reducing to 11 for lab FS
+#define NINDIRECT (BSIZE / sizeof(uint))  // 1024/4 = 256
+#define NDINDIRECT (NINDIRECT * NINDIRECT)  // 256*256
+#define MAXFILE (NDIRECT + NINDIRECT + NDINDIRECT)  // 11 + 256 + 256*256
 
 // On-disk inode structure
 struct dinode {
@@ -35,7 +37,7 @@ struct dinode {
   short minor;          // Minor device number (T_DEVICE only)
   short nlink;          // Number of links to inode in file system
   uint size;            // Size of file (bytes)
-  uint addrs[NDIRECT+1];   // Data block addresses
+  uint addrs[NDIRECT+2];   // Data block addresses
 };
 
 // Inodes per block.

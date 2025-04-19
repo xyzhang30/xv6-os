@@ -378,23 +378,47 @@ static uint
 bmap(struct inode *ip, uint bn)
 {
   uint addr, *a;
-  struct buf *bp;
+  struct buf *bp; 
 
   if(bn < NDIRECT){
     if((addr = ip->addrs[bn]) == 0)
       ip->addrs[bn] = addr = balloc(ip->dev);
     return addr;
   }
-  bn -= NDIRECT;
+  bn -= NDIRECT; // by doing bn - ndirect we can now look at where in the second level the block number falls (or whether it does)
 
   if(bn < NINDIRECT){
     // Load indirect block, allocating if necessary.
     if((addr = ip->addrs[NDIRECT]) == 0)
       ip->addrs[NDIRECT] = addr = balloc(ip->dev);
-    bp = bread(ip->dev, addr);
-    a = (uint*)bp->data;
-    if((addr = a[bn]) == 0){
+    bp = bread(ip->dev, addr);  // reads data from addr in disk
+    a = (uint*)bp->data; // the data from the single-indirect pointer
+    if((addr = a[bn]) == 0){  
       a[bn] = addr = balloc(ip->dev);
+      log_write(bp);
+    }
+    brelse(bp);
+    return addr;
+  }
+  bn -= NINDIRECT;  
+
+  if (bn < NDINDIRECT){
+    if ((addr = ip->addrs[NDIRECT + 1]) == 0){  // if ip.addrs[NDIRECT + 1] (which is the pointer to the double indirect) is unmapped
+      ip->addrs[NDIRECT + 1] = addr = balloc(ip->dev);
+    }
+    bp = bread(ip->dev, addr);  // base level 
+    a = (uint*)bp->data; // address at base level
+    int blk = (bn / NINDIRECT); // block number / number of blocks per level 1 entry = which level 1 block the block should be in
+    if((addr = a[blk]) == 0){  
+      a[blk] = addr = balloc(ip->dev);
+      log_write(bp);
+    }
+    brelse(bp);
+    bp = bread(ip->dev, addr);  // first level node now
+    a = (uint*)bp->data; // first indirect level node's data
+    int idx = (bn % NINDIRECT);
+    if((addr = a[idx]) == 0){  
+      a[idx] = addr = balloc(ip->dev);
       log_write(bp);
     }
     brelse(bp);
@@ -430,6 +454,29 @@ itrunc(struct inode *ip)
     brelse(bp);
     bfree(ip->dev, ip->addrs[NDIRECT]);
     ip->addrs[NDIRECT] = 0;
+  }
+
+  if (ip->addrs[NDIRECT + 1]){
+    struct buf *bp2;
+
+    bp = bread(ip->dev, ip->addrs[NDIRECT + 1]);
+    a = (uint*)bp->data;
+    for (j = 0; j < NINDIRECT; j++){ // loop through all the first indirect level blocks
+      if (a[j]){
+        bp2 = bread(ip->dev, a[j]);
+        uint* a2 = (uint*) bp2->data;
+        for (int k = 0; k < NINDIRECT; k ++){
+          if(a2[k]){
+            bfree(ip->dev, a2[k]);
+          }
+        }
+        brelse(bp2);
+        bfree(ip->dev, a[j]);
+      }
+    }
+    brelse(bp);
+    bfree(ip->dev, ip->addrs[NDIRECT + 1]);
+    ip->addrs[NDIRECT + 1] = 0;
   }
 
   ip->size = 0;
