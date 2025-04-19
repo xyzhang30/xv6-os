@@ -152,8 +152,8 @@ UPROGS=\
 	$U/_alloctest\
 	$U/_specialtest\
 	$U/_umalloc\
+	$U/_symlinktest\
 	# $U/_threadtest\
-	# $U/_symlinktest\
 	# $U/_largefiletest\
 
 fs.img: mkfs/mkfs README user/xargstest.sh $(UPROGS)

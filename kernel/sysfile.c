@@ -119,33 +119,36 @@ sys_fstat(void)
 uint64
 sys_link(void)
 {
+  // old = existing file, passed in
   char name[DIRSIZ], new[MAXPATH], old[MAXPATH];
-  struct inode *dp, *ip;
+  struct inode *dp, *ip; // ip = inode of oldpath 
 
+  // set new and old from the syscall args
   if(argstr(0, old, MAXPATH) < 0 || argstr(1, new, MAXPATH) < 0)
-    return -1;
+    return -1; 
 
-  begin_op();
-  if((ip = namei(old)) == 0){
+  begin_op(); // start file system transaction -> groups subsequent fs disk updates so they either commit all at once or roll back on crash
+  if((ip = namei(old)) == 0){  // namei() looks up inode for path old
     end_op();
-    return -1;
+    return -1; // abort if old file doesn't exist
   }
 
-  ilock(ip);
-  if(ip->type == T_DIR){
+  ilock(ip); // lock the inode of old path
+  if(ip->type == T_DIR){ // disallow linking to directories
     iunlockput(ip);
     end_op();
-    return -1;
+    return -1; // abort if ip is a directory
   }
 
-  ip->nlink++;
-  iupdate(ip);
-  iunlock(ip);
+  ip->nlink++; // increase reference count
+  iupdate(ip); // write back new link count
+  iunlock(ip); // unlock inode
 
-  if((dp = nameiparent(new, name)) == 0)
+  if((dp = nameiparent(new, name)) == 0)  // nameiparent() walks the new path, stopping at parent dir, wills name[] with the new filename, returns inode pointer dp to dir that should contain the new file
     goto bad;
   ilock(dp);
   if(dp->dev != ip->dev || dirlink(dp, name, ip->inum) < 0){
+    // add a directory entry in dp <name, ip->inum> 
     iunlockput(dp);
     goto bad;
   }
@@ -309,10 +312,47 @@ sys_open(void)
       return -1;
     }
     ilock(ip);
+
     if(ip->type == T_DIR && omode != O_RDONLY){
       iunlockput(ip);
       end_op();
       return -1;
+    }
+
+    int depth = 0;
+    while (ip->type == T_SYMLINK) {
+      if (depth++ > 3) {         
+        iunlockput(ip);
+        end_op();
+        return -1;
+      }
+      
+      char target[MAXPATH];
+      int len = ip->size;
+
+      // read target path
+      if (readi(ip, 0, (uint64)target, 0, len) != len){
+        iunlock(ip);
+        end_op();
+        return -1;
+      }
+
+      target[len] = '\0';
+
+      iunlockput(ip);
+
+      if((ip = namei(target)) == 0){  // checks if a path exists
+        end_op();
+        return -1;
+      }
+
+      ilock(ip);
+      // again, only allow directories in O_RDONLY
+      if(ip->type == T_DIR && omode != O_RDONLY){
+        iunlockput(ip);
+        end_op();
+        return -1;
+      }
     }
   }
 
@@ -486,3 +526,13 @@ sys_pipe(void)
   return 0;
 }
 
+uint64
+sys_symlink(void)
+{
+  char target[MAXPATH], linkpath[MAXPATH];
+
+  if(argstr(0, target, MAXPATH) < 0 || argstr(1, linkpath, MAXPATH) < 0)
+    return -1;
+  
+  return symlink(target, linkpath); // 0 on success
+}

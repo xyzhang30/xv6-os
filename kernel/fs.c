@@ -672,3 +672,56 @@ nameiparent(char *path, char *name)
 {
   return namex(path, 1, name);
 }
+
+uint64 
+symlink(char *target, char *linkpath)
+{
+  struct inode *dp, *ip;
+  char name[DIRSIZ];
+
+  // do not need to check whether target exists or not
+  begin_op();
+
+  // finds the parent directory inode of the given path (linkpath)
+  // extracts the final path component (the new file name) into name[] buffer
+  if((dp = nameiparent(linkpath, name)) == 0){
+    end_op();
+    return -1;
+  }
+
+  ilock(dp);
+  
+  // allocate a new inode
+  if ((ip = ialloc(dp->dev, T_SYMLINK)) == 0){
+    goto bad;
+  }
+  
+  // write the target path into ip's data block
+  ilock(ip);
+  int len = strlen(target) + 1;
+  if(writei(ip, 0, (uint64)target, 0, len) < len){
+    iunlock(ip);
+    goto bad;
+  }
+  
+  // put the <name, inode num> map into the directory file
+  if (dirlink(dp, name, ip->inum) < 0){
+    iunlock(ip);
+    iput(ip);
+    goto bad;
+  }
+
+  ip->nlink = 1;
+  iupdate(ip);
+  iunlock(ip);
+  iunlock(dp);
+
+  end_op();
+  return 0;
+
+
+  bad:
+    iunlock(dp);
+    end_op();
+    return -1;
+}
